@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Lenovo Y Mouse
+GenericName=Mouse Settings
+Comment=Polling rate, DPI stages, LED lighting and sleep settings for the Lenovo Y Gaming Optical Mouse
+Exec=lymouse-gtk
+Icon=io.github.dervishixhoni.LenovoYMouse
+Terminal=false
+Categories=Settings;HardwareSettings;GTK;
+Keywords=mouse;dpi;polling;led;lenovo;
+StartupNotify=true

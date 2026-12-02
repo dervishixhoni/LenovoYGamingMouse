@@ -1,0 +1,78 @@
+name: release
+
+on:
+  release:
+    types: [published]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Check
+        run: scripts/check.sh
+
+      - name: Build CLI
+        run: scripts/build.sh "${GITHUB_REF_NAME:-dev}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lymouse-cli
+          path: dist/*.tar.gz
+
+  gtk:
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - name: Install build dependencies
+        run: dnf install -y gcc git tar gzip gtk4-devel libadwaita-devel
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Check
+        run: scripts/check.sh gtk
+
+      - name: Build GUI
+        run: scripts/build-gtk.sh "${GITHUB_REF_NAME:-dev}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lymouse-gtk
+          path: dist/*.tar.gz
+
+  publish:
+    if: github.event_name == 'release'
+    needs: [cli, gtk]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Attach binaries to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release.sh "${{ github.event.release.tag_name }}" dist
