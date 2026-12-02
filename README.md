@@ -25,8 +25,23 @@ internal/
   control/        Thread-safe controller shared by CLI and GUI
   udev/           /etc/udev/rules.d/70-lenovo-y-mouse.rules installer
 data/             Desktop entry and SVG icon
-scripts/          Check, build, install, and release helpers
+packaging/arch/   PKGBUILD, install hook, and pacman signing public key
+scripts/          Check, build, install, pacman repo, and release helpers
 ```
+
+## Install
+
+### Arch Linux and Manjaro (`pacman`)
+
+Releases publish a signed `pacman` repository under the `repo` release tag. Trust the signing key and add `[lymouse]` to `/etc/pacman.conf` once per machine:
+
+```bash
+git clone https://github.com/dervishixhoni/LenovoYGamingMouse
+LenovoYGamingMouse/scripts/add-pacman-repo.sh
+sudo pacman -Sy lymouse lymouse-gtk        # or just one of them
+```
+
+Updates arrive automatically via `sudo pacman -Syu`. Run `scripts/add-pacman-repo.sh --remove` to remove the repository and key. To build the Arch packages locally instead: `cd packaging/arch && makepkg -si`.
 
 ## Permissions (`udev`)
 

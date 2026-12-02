@@ -1,0 +1,4 @@
+post_install() {
+	echo ':: To access the mouse without sudo, connect it and run once:'
+	echo '   sudo lymouse setup-udev'
+}

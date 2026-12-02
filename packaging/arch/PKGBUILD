@@ -1,0 +1,67 @@
+# Builds the split packages from this repository's checkout; the version
+# comes from `git describe`.
+#   cd packaging/arch && makepkg -si
+pkgbase=lymouse
+pkgname=(lymouse lymouse-gtk)
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='CLI and GTK 4 app for the Lenovo Y Gaming Optical Mouse (17ef:608e)'
+arch=(x86_64)
+url='https://github.com/dervishixhoni/LenovoYGamingMouse'
+license=(MIT)
+makedepends=(go git gtk4 libadwaita)
+options=(!debug)
+
+_root="$(realpath "${startdir}/../..")"
+
+pkgver() {
+	cd "${_root}"
+	# Supports both 1.0.0 and v1.0.0 tags while ignoring the "repo" release tag.
+	if v=$(git describe --tags --exact-match --exclude 'repo' 2>/dev/null); then
+		echo "${v#v}"
+	elif v=$(git describe --tags --long --exclude 'repo' 2>/dev/null); then
+		sed 's/^v//; s/-\([0-9]*\)-g/.r\1.g/' <<<"${v}"
+	else
+		printf '0.r%s.g%s\n' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+	fi
+}
+
+prepare() {
+	cd "${_root}"
+	go mod download
+}
+
+build() {
+	cd "${_root}"
+	export CGO_CPPFLAGS="${CPPFLAGS}" CGO_CFLAGS="${CFLAGS}" CGO_CXXFLAGS="${CXXFLAGS}" CGO_LDFLAGS="${LDFLAGS}"
+	export GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw"
+	CGO_ENABLED=0 go build -ldflags="-X main.version=${pkgver}" -o "${srcdir}/lymouse" ./cmd/lymouse
+	CGO_ENABLED=1 go build -ldflags="-X main.version=${pkgver}" -o "${srcdir}/lymouse-gtk" ./cmd/lymouse-gtk
+}
+
+check() {
+	cd "${_root}"
+	CGO_ENABLED=0 go test ./internal/...
+}
+
+package_lymouse() {
+	pkgdesc='CLI for the Lenovo Y Gaming Optical Mouse (17ef:608e)'
+	depends=(glibc)
+	install=lymouse.install
+
+	install -Dm755 "${srcdir}/lymouse" "${pkgdir}/usr/bin/lymouse"
+	install -Dm644 "${_root}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+	install -Dm644 "${_root}/README.md" "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+}
+
+package_lymouse-gtk() {
+	pkgdesc='GTK 4 app for the Lenovo Y Gaming Optical Mouse (17ef:608e)'
+	depends=(glibc glib2 gtk4 libadwaita cairo)
+	optdepends=('polkit: set up mouse hidraw access from the app')
+
+	local id=io.github.dervishixhoni.LenovoYMouse
+	install -Dm755 "${srcdir}/lymouse-gtk" "${pkgdir}/usr/bin/lymouse-gtk"
+	install -Dm644 "${_root}/data/${id}.desktop" "${pkgdir}/usr/share/applications/${id}.desktop"
+	install -Dm644 "${_root}/data/${id}.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/${id}.svg"
+	install -Dm644 "${_root}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

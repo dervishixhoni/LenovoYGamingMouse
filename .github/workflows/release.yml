@@ -76,3 +76,38 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/release.sh "${{ github.event.release.tag_name }}" dist
+
+  pacman-repo:
+    if: github.event_name == 'release'
+    needs: [cli, gtk]
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    permissions:
+      contents: write
+    env:
+      GOCACHE: /var/cache/lymouse-go/build
+      GOMODCACHE: /var/cache/lymouse-go/mod
+    steps:
+      - name: Install build dependencies
+        run: pacman -Syu --noconfirm --needed base-devel git go gtk4 libadwaita github-cli
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/cache@v4
+        with:
+          path: /var/cache/lymouse-go
+          key: arch-go-${{ hashFiles('go.sum') }}
+          restore-keys: arch-go-
+
+      - name: Build and sign
+        env:
+          ARCH_SIGNING_KEY: ${{ secrets.ARCH_SIGNING_KEY }}
+          ARCH_SIGNING_PASSPHRASE: ${{ secrets.ARCH_SIGNING_PASSPHRASE }}
+        run: scripts/build-arch-repo.sh dist/arch
+
+      - name: Publish to the "repo" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/publish-arch-repo.sh dist/arch
