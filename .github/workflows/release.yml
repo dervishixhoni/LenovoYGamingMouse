@@ -10,8 +10,8 @@ jobs:
   cli:
     runs-on: ubuntu-latest
     env:
-      GOMODCACHE: /root/go/pkg/mod
-      GOCACHE: /root/.cache/go-build
+      GOMODCACHE: /tmp/go/pkg/mod
+      GOCACHE: /tmp/go-build
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,8 +24,8 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: |
-            /root/go/pkg/mod
-            /root/.cache/go-build
+            /tmp/go/pkg/mod
+            /tmp/go-build
           key: cli-go-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
           restore-keys: |
             cli-go-${{ runner.os }}-${{ hashFiles('go.sum') }}-
@@ -46,9 +46,9 @@ jobs:
     runs-on: ubuntu-latest
     container: fedora:latest
     env:
-      GOMODCACHE: /root/go/pkg/mod
-      GOCACHE: /root/.cache/go-build
-      CCACHE_DIR: /root/.cache/ccache
+      GOMODCACHE: /tmp/go/pkg/mod
+      GOCACHE: /tmp/go-build
+      CCACHE_DIR: /tmp/ccache
       CC: ccache gcc
     steps:
       - name: Install build dependencies
@@ -69,9 +69,9 @@ jobs:
         id: cache-gtk
         with:
           path: |
-            /root/go/pkg/mod
-            /root/.cache/go-build
-            /root/.cache/ccache
+            /tmp/go/pkg/mod
+            /tmp/go-build
+            /tmp/ccache
           key: fedora-gtk-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
           restore-keys: |
             fedora-gtk-${{ runner.os }}-${{ hashFiles('go.sum') }}-
@@ -118,8 +118,8 @@ jobs:
     permissions:
       contents: write
     env:
-      GOCACHE: /var/cache/lymouse-go/build
-      GOMODCACHE: /var/cache/lymouse-go/mod
+      GOCACHE: /tmp/lymouse-go/build
+      GOMODCACHE: /tmp/lymouse-go/mod
     steps:
       - name: Install build dependencies
         run: pacman -S --noconfirm --needed base-devel git go gtk4 libadwaita libgirepository gobject-introspection github-cli
@@ -130,7 +130,7 @@ jobs:
 
       - uses: actions/cache@v4
         with:
-          path: /var/cache/lymouse-go
+          path: /tmp/lymouse-go
           key: arch-go-${{ hashFiles('go.sum') }}-${{ github.sha }}
           restore-keys: |
             arch-go-${{ hashFiles('go.sum') }}-
