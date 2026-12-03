@@ -9,6 +9,9 @@ on:
 jobs:
   cli:
     runs-on: ubuntu-latest
+    env:
+      GOMODCACHE: /root/go/pkg/mod
+      GOCACHE: /root/.cache/go-build
     steps:
       - uses: actions/checkout@v4
         with:
@@ -17,6 +20,16 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            /root/go/pkg/mod
+            /root/.cache/go-build
+          key: cli-go-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            cli-go-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            cli-go-${{ runner.os }}-
 
       - name: Check
         run: scripts/check.sh
@@ -32,9 +45,14 @@ jobs:
   gtk:
     runs-on: ubuntu-latest
     container: fedora:latest
+    env:
+      GOMODCACHE: /root/go/pkg/mod
+      GOCACHE: /root/.cache/go-build
+      CCACHE_DIR: /root/.cache/ccache
+      CC: ccache gcc
     steps:
       - name: Install build dependencies
-        run: dnf install -y gcc git tar gzip gtk4-devel libadwaita-devel
+        run: dnf install -y --setopt=install_weak_deps=False ccache gcc git tar gzip gtk4-devel libadwaita-devel
 
       - uses: actions/checkout@v4
         with:
@@ -47,11 +65,26 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - uses: actions/cache@v4
+        id: cache-gtk
+        with:
+          path: |
+            /root/go/pkg/mod
+            /root/.cache/go-build
+            /root/.cache/ccache
+          key: fedora-gtk-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            fedora-gtk-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            fedora-gtk-${{ runner.os }}-
+
       - name: Check
         run: scripts/check.sh gtk
 
       - name: Build GUI
         run: scripts/build-gtk.sh "${GITHUB_REF_NAME:-dev}"
+
+      - name: Show ccache stats
+        run: ccache -s
 
       - uses: actions/upload-artifact@v4
         with:
@@ -89,7 +122,7 @@ jobs:
       GOMODCACHE: /var/cache/lymouse-go/mod
     steps:
       - name: Install build dependencies
-        run: pacman -Syu --noconfirm --needed base-devel git go gtk4 libadwaita libgirepository gobject-introspection github-cli
+        run: pacman -S --noconfirm --needed base-devel git go gtk4 libadwaita libgirepository gobject-introspection github-cli
 
       - uses: actions/checkout@v4
         with:
@@ -98,8 +131,10 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: /var/cache/lymouse-go
-          key: arch-go-${{ hashFiles('go.sum') }}
-          restore-keys: arch-go-
+          key: arch-go-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            arch-go-${{ hashFiles('go.sum') }}-
+            arch-go-
 
       - name: Build and sign
         env:
