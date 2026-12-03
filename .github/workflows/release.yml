@@ -26,9 +26,9 @@ jobs:
           path: |
             /tmp/go/pkg/mod
             /tmp/go-build
-          key: cli-go-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          key: cli-go-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
           restore-keys: |
-            cli-go-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            cli-go-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
             cli-go-${{ runner.os }}-
 
       - name: Check
@@ -52,7 +52,7 @@ jobs:
       CC: ccache gcc
     steps:
       - name: Install build dependencies
-        run: dnf install -y --setopt=install_weak_deps=False ccache gcc git tar gzip gtk4-devel libadwaita-devel
+        run: dnf install -y --setopt=install_weak_deps=False ccache gcc git tar gzip zstd gtk4-devel libadwaita-devel
 
       - uses: actions/checkout@v4
         with:
@@ -72,9 +72,9 @@ jobs:
             /tmp/go/pkg/mod
             /tmp/go-build
             /tmp/ccache
-          key: fedora-gtk-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          key: fedora-gtk-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
           restore-keys: |
-            fedora-gtk-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            fedora-gtk-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
             fedora-gtk-${{ runner.os }}-
 
       - name: Check
@@ -131,9 +131,9 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: /tmp/lymouse-go
-          key: arch-go-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          key: arch-go-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
           restore-keys: |
-            arch-go-${{ hashFiles('go.sum') }}-
+            arch-go-${{ hashFiles('go.mod', 'go.sum') }}-
             arch-go-
 
       - name: Build and sign
