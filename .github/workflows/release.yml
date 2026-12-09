@@ -3,6 +3,9 @@ name: release
 on:
   release:
     types: [published]
+  # main builds keep the Go/ccache caches warm for pull requests and releases
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -12,84 +15,84 @@ jobs:
     env:
       GOMODCACHE: /tmp/go/pkg/mod
       GOCACHE: /tmp/go-build
+      # Only releases are stamped with their tag; other runs use git describe.
+      VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             /tmp/go/pkg/mod
             /tmp/go-build
-          key: cli-go-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
-          restore-keys: |
-            cli-go-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
-            cli-go-${{ runner.os }}-
+          key: cli-go-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
 
       - name: Check
         run: scripts/check.sh
 
       - name: Build CLI
-        run: scripts/build.sh "${GITHUB_REF_NAME:-dev}"
+        run: scripts/build.sh "${VERSION}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lymouse-cli
           path: dist/*.tar.gz
+          if-no-files-found: error
 
   gtk:
     runs-on: ubuntu-latest
-    container: fedora:latest
+    container: fedora:45
     env:
       GOMODCACHE: /tmp/go/pkg/mod
       GOCACHE: /tmp/go-build
       CCACHE_DIR: /tmp/ccache
       CC: ccache gcc
+      VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || '' }}
     steps:
       - name: Install build dependencies
         run: dnf install -y --setopt=install_weak_deps=False ccache gcc git tar gzip zstd gtk4-devel libadwaita-devel
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
 
-      - uses: actions/cache@v4
-        id: cache-gtk
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             /tmp/go/pkg/mod
             /tmp/go-build
             /tmp/ccache
-          key: fedora-gtk-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
-          restore-keys: |
-            fedora-gtk-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
-            fedora-gtk-${{ runner.os }}-
+          key: fedora-45-gtk-${{ hashFiles('go.mod', 'go.sum') }}
 
       - name: Check
         run: scripts/check.sh gtk
 
       - name: Build GUI
-        run: scripts/build-gtk.sh "${GITHUB_REF_NAME:-dev}"
+        run: scripts/build-gtk.sh "${VERSION}"
 
       - name: Show ccache stats
         run: ccache -s
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lymouse-gtk
           path: dist/*.tar.gz
+          if-no-files-found: error
 
   publish:
     if: github.event_name == 'release'
@@ -98,9 +101,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
@@ -108,13 +111,19 @@ jobs:
       - name: Attach binaries to release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/release.sh "${{ github.event.release.tag_name }}" dist
+          TAG: ${{ github.event.release.tag_name }}
+        run: scripts/release.sh "${TAG}" dist
 
   pacman-repo:
     if: github.event_name == 'release'
     needs: [cli, gtk]
     runs-on: ubuntu-latest
-    container: archlinux:latest
+    container: archlinux:base-20261206.0.635019
+    # publish-arch-repo.sh deletes assets it did not build, so two releases
+    # must never update the "repo" release at the same time.
+    concurrency:
+      group: pacman-repo
+      cancel-in-progress: false
     permissions:
       contents: write
     env:
@@ -124,17 +133,14 @@ jobs:
       - name: Install build dependencies
         run: pacman -Syu --noconfirm --needed base-devel git go gtk4 libadwaita libgirepository gobject-introspection github-cli
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /tmp/lymouse-go
-          key: arch-go-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
-          restore-keys: |
-            arch-go-${{ hashFiles('go.mod', 'go.sum') }}-
-            arch-go-
+          key: arch-go-${{ hashFiles('go.mod', 'go.sum') }}
 
       - name: Build and sign
         env:

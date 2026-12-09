@@ -207,8 +207,12 @@ func cmdWatch(args []string) error {
 				return err
 			}
 			if ok && cmd == mouse.CmdGetDPI {
+				active := 0
+				if st.DPIStage >= 1 && st.DPIStage <= len(st.DPIValues) {
+					active = st.DPIValues[st.DPIStage-1]
+				}
 				fmt.Printf("dpi-change: stage=%d active=%d DPI presets=[%d, %d, %d]\n",
-					st.DPIStage, st.DPIValues[st.DPIStage-1], st.DPIValues[0], st.DPIValues[1], st.DPIValues[2])
+					st.DPIStage, active, st.DPIValues[0], st.DPIValues[1], st.DPIValues[2])
 			}
 		}
 	}

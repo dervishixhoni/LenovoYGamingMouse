@@ -7,7 +7,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-version="${1:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)}"
+version="${1:-$(git describe --tags --always --dirty --exclude repo 2>/dev/null || echo dev)}"
+# keep the version usable in file names (e.g. no "/" from a branch name)
+version="${version//[^A-Za-z0-9._+-]/-}"
 name="lymouse-gtk-${version}-linux-amd64"
 out="dist/${name}"
 

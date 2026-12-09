@@ -70,13 +70,7 @@ func newPerformancePage(w *window) gtk.Widgetter {
 	}
 	page.Add(dpiGroup)
 
-	w.onState = append(w.onState, func(st mouse.State) {
-		for i, hz := range mouse.PollingRates {
-			if st.PollHz == hz {
-				pollRow.SetSelected(uint(i))
-				break
-			}
-		}
+	showDPI := func(st mouse.State) {
 		if st.DPIStage >= 1 && st.DPIStage <= 3 {
 			stageRow.SetSelected(uint(st.DPIStage - 1))
 		}
@@ -85,6 +79,16 @@ func newPerformancePage(w *window) gtk.Widgetter {
 				presetRows[i].SetSelected(uint(st.DPIPresets[i] - 1))
 			}
 		}
+	}
+	w.onDPI = append(w.onDPI, showDPI)
+	w.onState = append(w.onState, func(st mouse.State) {
+		for i, hz := range mouse.PollingRates {
+			if st.PollHz == hz {
+				pollRow.SetSelected(uint(i))
+				break
+			}
+		}
+		showDPI(st)
 	})
 
 	w.collectors = append(w.collectors, func(p *control.Patch) {
@@ -125,7 +129,7 @@ func newLightingPage(w *window) gtk.Widgetter {
 
 	sleepGroup := adw.NewPreferencesGroup()
 	sleepGroup.SetTitle("Power Saving")
-	sleepRow := adw.NewSpinRowWithRange(0, 30, 1)
+	sleepRow := adw.NewSpinRowWithRange(0, 255, 1)
 	sleepRow.SetTitle("Backlight Sleep Timer")
 	sleepRow.SetSubtitle("0 disables sleep; non-zero sets firmware sleep value")
 	sleepRow.SetValue(1)
