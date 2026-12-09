@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
@@ -58,11 +60,16 @@ type window struct {
 
 	onStatus   []func(mouse.Status)
 	onState    []func(mouse.State)
+	onDPI      []func(mouse.State) // physical DPI button: only the DPI fields are valid
 	onBusy     []func(bool)
 	collectors []func(*control.Patch)
 
-	busy    int
-	closing atomic.Bool
+	busy   int
+	loaded bool // a full read succeeded since the mouse was (re)connected
+
+	// Written on the main loop, read by the DPI watcher goroutine.
+	pollable atomic.Bool
+	closing  atomic.Bool
 }
 
 func newWindow(app *adw.Application) *window {
@@ -102,10 +109,8 @@ func newWindow(app *adw.Application) *window {
 	w.toasts.SetChild(view)
 	w.win.SetContent(w.toasts)
 
+	// The first refresh sees a status change and loads the settings once.
 	w.refreshStatus()
-	if w.status.Connected && w.status.Accessible {
-		w.loadFromMouse(false)
-	}
 	glib.TimeoutSecondsAdd(2, func() bool {
 		if w.closing.Load() {
 			return false
@@ -146,10 +151,22 @@ func (w *window) toast(msg string) {
 }
 
 func (w *window) refreshStatus() {
-	st, _ := w.ctrl.Status()
+	st, err := w.ctrl.Status()
+	if err != nil {
+		// Only permission errors mean "set up access"; anything else (EBUSY,
+		// ENODEV, sysfs errors) is reported as-is and the mouse is not usable.
+		st.Accessible = false
+	}
 	changed := st.Connected != w.status.Connected || st.Accessible != w.status.Accessible || st.Path != w.status.Path
 	w.status = st
+	if changed {
+		w.loaded = false
+	}
 	switch {
+	case err != nil:
+		w.banner.SetTitle("Cannot access the mouse: " + err.Error())
+		w.banner.SetButtonLabel("")
+		w.banner.SetRevealed(true)
 	case !st.Connected:
 		w.banner.SetTitle("Mouse not found: connect the Lenovo Y Gaming Optical Mouse")
 		w.banner.SetButtonLabel("")
@@ -161,6 +178,7 @@ func (w *window) refreshStatus() {
 	default:
 		w.banner.SetRevealed(false)
 	}
+	w.updatePollable()
 	if changed {
 		for _, f := range w.onStatus {
 			f(st)
@@ -169,6 +187,11 @@ func (w *window) refreshStatus() {
 			w.loadFromMouse(false)
 		}
 	}
+}
+
+// updatePollable publishes whether the DPI watcher may use the device.
+func (w *window) updatePollable() {
+	w.pollable.Store(w.status.Connected && w.status.Accessible && w.busy == 0)
 }
 
 func (w *window) loadFromMouse(notify bool) {
@@ -181,6 +204,10 @@ func (w *window) loadFromMouse(notify bool) {
 		if err != nil {
 			w.toast("Read failed: " + err.Error())
 			return
+		}
+		w.loaded = true
+		for _, f := range w.onStatus {
+			f(w.status)
 		}
 		for _, f := range w.onState {
 			f(st)
@@ -215,7 +242,7 @@ func (w *window) applyToMouse() {
 
 func (w *window) watchDPIEvents() {
 	for !w.closing.Load() {
-		if !w.status.Connected || !w.status.Accessible || w.busy > 0 {
+		if !w.pollable.Load() {
 			time.Sleep(250 * time.Millisecond)
 			continue
 		}
@@ -229,7 +256,7 @@ func (w *window) watchDPIEvents() {
 			if w.closing.Load() {
 				return
 			}
-			for _, f := range w.onState {
+			for _, f := range w.onDPI {
 				f(captured)
 			}
 		})
@@ -253,6 +280,7 @@ func (w *window) run(op func() error, done func(error)) {
 
 func (w *window) setBusy(delta int) {
 	w.busy += delta
+	w.updatePollable()
 	for _, f := range w.onBusy {
 		f(w.busy > 0)
 	}
@@ -263,7 +291,7 @@ func (w *window) actionButton(label string, primary bool) *gtk.Button {
 	if primary {
 		b.AddCSSClass("suggested-action")
 	}
-	update := func() { b.SetSensitive(w.ready()) }
+	update := func() { b.SetSensitive(w.ready() && (w.loaded || !primary)) }
 	update()
 	w.onStatus = append(w.onStatus, func(mouse.Status) { update() })
 	w.onBusy = append(w.onBusy, func(bool) { update() })
@@ -271,10 +299,13 @@ func (w *window) actionButton(label string, primary bool) *gtk.Button {
 }
 
 func (w *window) setupAccess() {
-	exe, err := os.Executable()
+	exe, trusted, err := setupBinary()
 	if err != nil {
 		w.toast("Cannot locate binary: " + err.Error())
 		return
+	}
+	if !trusted {
+		w.toast("Warning: running setup as root from user-writable " + exe)
 	}
 	w.run(func() error {
 		out, err := exec.Command("pkexec", exe, "--setup-udev").CombinedOutput()
@@ -290,4 +321,32 @@ func (w *window) setupAccess() {
 		w.refreshStatus()
 		w.toast("Access configured")
 	})
+}
+
+// setupBinary picks the binary pkexec runs as root. A root-owned copy that
+// only root can modify is preferred, so a user-writable install (for example
+// ~/.local/bin) cannot be swapped for something else before the prompt.
+func setupBinary() (path string, trusted bool, err error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", false, err
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	for _, p := range []string{exe, "/usr/bin/lymouse-gtk", "/usr/local/bin/lymouse-gtk"} {
+		if rootOwned(p) && rootOwned(filepath.Dir(p)) {
+			return p, true, nil
+		}
+	}
+	return exe, false, nil
+}
+
+func rootOwned(path string) bool {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	return ok && st.Uid == 0 && fi.Mode().Perm()&0o022 == 0
 }
