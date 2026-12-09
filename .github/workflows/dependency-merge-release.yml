@@ -1,0 +1,49 @@
+name: Release on Dependency PR Merge
+
+# Publishes the next patch release when a dependency PR is merged, whether the maintenance run
+# fast-forwarded it onto main or it was merged by hand after fixing a conflict. The release is created with MAINTENANCE_TOKEN because a
+# release created with GITHUB_TOKEN would not trigger release.yml, which builds and uploads it.
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-merge-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event.pull_request.merged == true &&
+      (
+        startsWith(github.event.pull_request.head.ref, 'chore/dependency-updates') ||
+        contains(github.event.pull_request.labels.*.name, 'dependencies')
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout target branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          fetch-depth: 0
+
+      - name: Publish the next patch release
+        env:
+          GH_TOKEN: ${{ secrets.MAINTENANCE_TOKEN }}
+          # Release exactly what was merged, not whatever main points at when this job runs.
+          # A PR merged by pushing its commit to main (fast-forward) merged its head commit.
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha || github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::MAINTENANCE_TOKEN is not set; publish the release by hand."
+            exit 1
+          fi
+          git fetch origin --tags --force
+          TAG="$(python3 .github/scripts/dependency_maintenance.py --next-tag)"
+          echo "Publishing $TAG at $MERGE_SHA"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$MERGE_SHA" --title "$TAG" --generate-notes

@@ -38,6 +38,11 @@ jobs:
       - name: Check
         run: scripts/check.sh
 
+      - name: Test maintenance script
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+
       - name: Build CLI
         run: scripts/build.sh "${VERSION}"
 
