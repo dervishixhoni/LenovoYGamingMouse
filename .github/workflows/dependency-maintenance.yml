@@ -1,0 +1,107 @@
+name: Dependency & Security Maintenance
+
+# Weekly: scan with govulncheck, verify every available update (Go modules, the Go toolchain,
+# GitHub Actions, CI container images), ship all passing updates in one PR whose commit is pushed
+# to main (fast-forward) once the release workflow's checks pass; that publishes the next patch release.
+#
+# Needs the MAINTENANCE_TOKEN secret (fine-grained PAT on this repo: Contents, Workflows and Pull
+# requests read/write). Without it the run only reports: GITHUB_TOKEN can't update workflow files,
+# its PRs don't get CI runs without approval, and its merges and releases don't trigger workflows.
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run scan and discovery without creating PRs, issues, or merges'
+        required: false
+        default: false
+        type: boolean
+
+# Never cancel a run midway: it may be force-pushing the update branch or merging the PR.
+concurrency:
+  group: dependency-maintenance
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: read
+
+jobs:
+  maintenance:
+    runs-on: ubuntu-latest
+    # The GTK app is part of every check, so this runs in the same image as the gtk CI job.
+    container: fedora:45
+    timeout-minutes: 300
+    outputs:
+      attention: ${{ steps.run_maintenance.outputs.attention }}
+    env:
+      GOMODCACHE: /tmp/go/pkg/mod
+      GOCACHE: /tmp/go-build
+      CCACHE_DIR: /tmp/ccache
+      CC: ccache gcc
+
+    steps:
+      - name: Install build dependencies
+        run: dnf install -y --setopt=install_weak_deps=False ccache gcc git gh python3 tar gzip zstd gtk4-devel libadwaita-devel
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.MAINTENANCE_TOKEN || github.token }}
+
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # Reuse the gtk CI job's cache; the slow part is compiling the GTK bindings.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /tmp/go/pkg/mod
+            /tmp/go-build
+            /tmp/ccache
+          key: fedora-45-gtk-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: fedora-45-gtk-
+
+      - name: Install govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Run dependency maintenance & govulncheck scan
+        id: run_maintenance
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Opens the update PR (so its CI runs without approval). The checkout's credentials (this
+          # token) push the update, which may change workflow files, to main; that fires
+          # dependency-merge-release.yml.
+          MAINTENANCE_TOKEN: ${{ secrets.MAINTENANCE_TOKEN }}
+          DRY_RUN: ${{ github.event.inputs.dry_run == 'true' }}
+        run: |
+          ARGS=""
+          if [ "$DRY_RUN" = "true" ]; then
+            ARGS="--dry-run"
+          fi
+          python3 .github/scripts/dependency_maintenance.py $ARGS
+
+  # Fails the run (and sends GitHub's failure notification) when the scan was incomplete or an
+  # update PR could not be merged, instead of reporting a clean result.
+  report-attention:
+    needs: maintenance
+    if: always() && needs.maintenance.outputs.attention == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Flag run for attention
+        run: |
+          echo "::error::Dependency maintenance needs attention; see the maintenance job summary."
+          exit 1

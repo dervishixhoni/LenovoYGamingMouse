@@ -122,6 +122,22 @@ Publishing a GitHub Release runs [`.github/workflows/release.yml`](.github/workf
 - `lymouse-gtk-<tag>-linux-amd64.tar.gz` (GTK 4 GUI + desktop entry + icon)
 - `SHA256SUMS`
 
+It also rebuilds the signed pacman repository in the `repo` release.
+
+## Dependency & Security Maintenance
+
+[`.github/workflows/dependency-maintenance.yml`](.github/workflows/dependency-maintenance.yml) runs every Monday at 06:00 UTC (or manually, optionally as a dry run):
+
+1. Scans all packages, including the GTK app, with `govulncheck` against the Go vulnerability database. The scan covers the required modules and the Go toolchain's standard library.
+2. Looks for updates to the Go modules, the `toolchain` in `go.mod`, the SHA-pinned GitHub Actions and the Fedora and Arch CI images. `gotk4` and `gotk4-adwaita` have no recent release tags, so they follow their default branches and are always updated together.
+3. Verifies the updates with `scripts/check.sh` and `scripts/check.sh gtk`. Updates that fail are isolated so the rest can still go in.
+4. Opens a single `chore/dependency-updates` PR. Once the `release` workflow's `cli` and `gtk` jobs pass on it, it pushes that same commit to `main` as a fast-forward, which merges the PR. It does nothing if `main` has moved in the meantime.
+5. The merge runs [`.github/workflows/dependency-merge-release.yml`](.github/workflows/dependency-merge-release.yml), which publishes the next patch release. That release then builds and uploads the binaries and the pacman repository as above.
+
+Updates that fail verification and vulnerabilities no update fixes are tracked in issues labelled `action-needed`, and those issues are closed again once resolved. The run fails when the scan is incomplete or the PR can't be merged.
+
+It needs a `MAINTENANCE_TOKEN` repository secret: a fine-grained token for this repository with **Contents**, **Workflows** and **Pull requests** read/write. Without it the run only reports, because `GITHUB_TOKEN` can't update workflow files and its PRs, merges and releases don't trigger other workflows.
+
 ## License
 
 [MIT](LICENSE)
