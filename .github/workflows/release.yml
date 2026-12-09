@@ -33,6 +33,7 @@ jobs:
             /tmp/go/pkg/mod
             /tmp/go-build
           key: cli-go-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: cli-go-${{ runner.os }}-
 
       - name: Check
         run: scripts/check.sh
@@ -78,6 +79,7 @@ jobs:
             /tmp/go-build
             /tmp/ccache
           key: fedora-45-gtk-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: fedora-45-gtk-
 
       - name: Check
         run: scripts/check.sh gtk
@@ -114,15 +116,19 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: scripts/release.sh "${TAG}" dist
 
+  # Releases build, sign and publish the pacman repository. Pushes to main only build it
+  # unsigned: that catches PKGBUILD breakage before a release and saves the Go cache on main,
+  # where releases (whose cache scope is their tag) can restore it.
   pacman-repo:
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     needs: [cli, gtk]
     runs-on: ubuntu-latest
     container: archlinux:base-20261206.0.635019
     # publish-arch-repo.sh deletes assets it did not build, so two releases
-    # must never update the "repo" release at the same time.
+    # must never update the "repo" release at the same time. Main builds queue
+    # separately so they never displace a pending release.
     concurrency:
-      group: pacman-repo
+      group: pacman-repo-${{ github.event_name }}
       cancel-in-progress: false
     permissions:
       contents: write
@@ -141,14 +147,21 @@ jobs:
         with:
           path: /tmp/lymouse-go
           key: arch-go-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: arch-go-
 
       - name: Build and sign
+        if: github.event_name == 'release'
         env:
           ARCH_SIGNING_KEY: ${{ secrets.ARCH_SIGNING_KEY }}
           ARCH_SIGNING_PASSPHRASE: ${{ secrets.ARCH_SIGNING_PASSPHRASE }}
         run: scripts/build-arch-repo.sh dist/arch
 
+      - name: Build (unsigned check)
+        if: github.event_name != 'release'
+        run: scripts/build-arch-repo.sh dist/arch --unsigned
+
       - name: Publish to the "repo" release
+        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/publish-arch-repo.sh dist/arch
