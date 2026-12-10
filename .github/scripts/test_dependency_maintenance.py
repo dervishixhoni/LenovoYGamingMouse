@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -203,6 +204,28 @@ class FastForwardTests(unittest.TestCase):
             ok, err = fast_forward_main("main", self.BASE, self.HEAD)
         self.assertFalse(ok)
         self.assertEqual("rejected", err)
+
+
+class CacheWarmingTests(unittest.TestCase):
+    ENV = {"WARM_JOBS": "gtk-warm arch-warm", "GITHUB_RUN_ID": "1", "GITHUB_REPOSITORY": "o/r"}
+
+    def test_waits_until_every_warm_job_completed(self):
+        procs = [
+            completed("gtk-warm\tcompleted\narch-warm\tin_progress\n"),
+            completed("", returncode=1),
+            completed("gtk-warm\tcompleted\narch-warm\tcompleted\nmaintenance\tin_progress\n"),
+        ]
+        with mock.patch.dict(os.environ, self.ENV), \
+                mock.patch.object(dependency_maintenance, "run_cmd", side_effect=procs) as run, \
+                mock.patch.object(dependency_maintenance.time, "sleep"):
+            dependency_maintenance.wait_for_cache_warming()
+        self.assertEqual(3, run.call_count)
+
+    def test_does_nothing_without_warm_jobs(self):
+        with mock.patch.dict(os.environ, {**self.ENV, "WARM_JOBS": ""}), \
+                mock.patch.object(dependency_maintenance, "run_cmd") as run:
+            dependency_maintenance.wait_for_cache_warming()
+        run.assert_not_called()
 
 
 class WorkflowFileTests(unittest.TestCase):
