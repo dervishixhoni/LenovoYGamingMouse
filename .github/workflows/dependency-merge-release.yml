@@ -1,8 +1,9 @@
 name: Release on Dependency PR Merge
 
 # Publishes the next patch release when a dependency PR is merged, whether the maintenance run
-# fast-forwarded it onto main or it was merged by hand after fixing a conflict. The release is created with MAINTENANCE_TOKEN because a
-# release created with GITHUB_TOKEN would not trigger release.yml, which builds and uploads it.
+# fast-forwarded it onto main or it was merged by hand after fixing a conflict, once main's build of
+# the merge has passed. The release is created with MAINTENANCE_TOKEN because a release created with
+# GITHUB_TOKEN would not trigger release.yml, which builds and uploads it.
 
 on:
   pull_request:
@@ -24,6 +25,7 @@ jobs:
         contains(github.event.pull_request.labels.*.name, 'dependencies')
       )
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - name: Checkout target branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,6 +45,29 @@ jobs:
             echo "::error::MAINTENANCE_TOKEN is not set; publish the release by hand."
             exit 1
           fi
+          # Release only once main's build of this commit has passed. That build also saves the
+          # caches under main, so the release build restores them instead of compiling from scratch.
+          deadline=$((SECONDS + 100 * 60))
+          while :; do
+            run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release.yml --event push --branch main \
+              --commit "$MERGE_SHA" --limit 1 --json status,conclusion,url --jq '.[0] // empty')
+            if [ -n "$run" ] && [ "$(jq -r .status <<<"$run")" = completed ]; then
+              if [ "$(jq -r .conclusion <<<"$run")" != success ]; then
+                echo "::error::main's build of $MERGE_SHA did not pass ($(jq -r .url <<<"$run")); not releasing."
+                exit 1
+              fi
+              break
+            fi
+            if [ -z "$run" ] && [ "$SECONDS" -gt 600 ]; then
+              echo "::warning::No main build of $MERGE_SHA started; releasing without waiting."
+              break
+            fi
+            if [ "$SECONDS" -gt "$deadline" ]; then
+              echo "::error::Timed out waiting for main's build of $MERGE_SHA."
+              exit 1
+            fi
+            sleep 60
+          done
           git fetch origin --tags --force
           TAG="$(python3 .github/scripts/dependency_maintenance.py --next-tag)"
           echo "Publishing $TAG at $MERGE_SHA"

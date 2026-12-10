@@ -41,12 +41,11 @@ jobs:
     env:
       GOMODCACHE: /tmp/go/pkg/mod
       GOCACHE: /tmp/go-build
-      CCACHE_DIR: /tmp/ccache
-      CC: ccache gcc
+      GOFLAGS: -trimpath # the same flags as the gtk CI job, so its cache is reused
 
     steps:
       - name: Install build dependencies
-        run: dnf install -y --setopt=install_weak_deps=False ccache gcc git gh python3 tar gzip zstd gtk4-devel libadwaita-devel
+        run: dnf install -y --setopt=install_weak_deps=False gcc git gh python3 tar gzip zstd gtk4-devel libadwaita-devel
 
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,7 +67,6 @@ jobs:
           path: |
             /tmp/go/pkg/mod
             /tmp/go-build
-            /tmp/ccache
           key: fedora-45-gtk-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: fedora-45-gtk-
 
