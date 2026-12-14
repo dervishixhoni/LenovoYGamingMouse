@@ -10,7 +10,9 @@ name: Dependency & Security Maintenance
 
 on:
   schedule:
-    - cron: '0 6 * * 1'
+    # Off the top of the hour, when GitHub delays scheduled runs the most, and staggered
+    # from the other repositories' runs, which share the same API rate limit.
+    - cron: '13 5 * * 1'
   workflow_dispatch:
     inputs:
       dry_run:

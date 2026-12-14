@@ -126,7 +126,7 @@ It also rebuilds the signed pacman repository in the `repo` release.
 
 ## Dependency & Security Maintenance
 
-[`.github/workflows/dependency-maintenance.yml`](.github/workflows/dependency-maintenance.yml) runs every Monday at 06:00 UTC (or manually, optionally as a dry run):
+[`.github/workflows/dependency-maintenance.yml`](.github/workflows/dependency-maintenance.yml) runs every Monday at 05:13 UTC (or manually, optionally as a dry run):
 
 1. Scans all packages, including the GTK app, with `govulncheck` against the Go vulnerability database. The scan covers the required modules and the Go toolchain's standard library.
 2. Looks for updates to the Go modules, the `toolchain` in `go.mod`, the SHA-pinned GitHub Actions and the Fedora and Arch CI images. `gotk4` and `gotk4-adwaita` have no recent release tags, so they follow their default branches and are always updated together.
