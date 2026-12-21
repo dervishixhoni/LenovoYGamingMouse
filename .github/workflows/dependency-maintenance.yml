@@ -122,7 +122,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.changed == 'true'
     runs-on: ubuntu-latest
-    container: archlinux:base-20261206.0.635019
+    container: archlinux:base-20261213.0.638843
     env:
       GOCACHE: /tmp/lymouse-go/build
       GOMODCACHE: /tmp/lymouse-go/mod
